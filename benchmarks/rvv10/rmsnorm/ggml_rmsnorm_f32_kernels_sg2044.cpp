@@ -29,7 +29,7 @@ void ggml_rmsnorm_f32_rvv_intrinsics(int n, float *y, const float *x, float eps)
     for (int i = 0; i < n; i += vl) {
         vl = __riscv_vsetvl_e32m8(n - i);
         vfloat32m8_t v_x = __riscv_vle32_v_f32m8(x + i, vl);
-        v_acc_sq = __riscv_vfmacc_vv_f32m8(v_acc_sq, v_x, v_x, vl);
+        v_acc_sq = __riscv_vfmacc_vv_f32m8_tu(v_acc_sq, v_x, v_x, vl);
     }
     vfloat32m1_t v_zero = __riscv_vfmv_v_f_f32m1(0.0f, 1);
     vfloat32m1_t v_sum_sq_vec = __riscv_vfredosum_vs_f32m8_f32m1(v_acc_sq, v_zero, __riscv_vsetvl_e32m8(n));
@@ -67,9 +67,9 @@ void ggml_rmsnorm_f32_baseline(int n, float *y, const float *x, float eps) {
 
     // ================== Pass 1: Sum of Squares ==================
     asm volatile (
-        "vsetvli x0, x0, e32, m2, ta, ma\n\t"
+        "vsetvli t0, zero, e32, m2, ta, ma\n\t"
 "vmv.v.i v8, 0\n\t"        // --- Tail Loop ---
-"1:\n\t"        "vsetvli t0, %[n_in], e32, m2, ta, ma\n\t"
+"1:\n\t"        "vsetvli t0, %[n_in], e32, m2, tu, ma\n\t"
         "beqz t0, 2f\n\t"
         "slli t2, t0, 2\n\t"
         "vle32.v v0, (%[x_ptr])\n\t"
@@ -79,7 +79,7 @@ void ggml_rmsnorm_f32_baseline(int n, float *y, const float *x, float eps) {
         "bnez %[n_in], 1b\n\t"
         // --- Reduction ---
 "2:\n\t"        // Reduce to scalar
-        "vsetvli x0, x0, e32, m1, ta, ma\n\t"
+        "vsetvli t0, zero, e32, m1, ta, ma\n\t"
         "vmv.v.i v24, 0\n\t"
         "vsetvli x0, %[n_total], e32, m2, ta, ma\n\t"
         "vfredosum.vs v24, v8, v24\n\t"
@@ -136,7 +136,7 @@ void ggml_rmsnorm_f32_asm_unroll2(int n, float *y, const float *x, float eps) {
 
     // ================== Pass 1: Sum of Squares ==================
     asm volatile (
-        "vsetvli x0, x0, e32, m2, ta, ma\n\t"
+        "vsetvli t0, zero, e32, m2, ta, ma\n\t"
 "vmv.v.i v8, 0\n\t""vmv.v.i v12, 0\n\t"        // Main loop for unroll > 1
         "1:\n\t"
         "vsetvli t0, %[n_in], e32, m2, ta, ma\n\t"
@@ -155,7 +155,7 @@ void ggml_rmsnorm_f32_asm_unroll2(int n, float *y, const float *x, float eps) {
         "bnez %[n_in], 1b\n\t"
         "j 3f\n\t"
         // --- Tail Loop ---
-"2:\n\t"        "vsetvli t0, %[n_in], e32, m2, ta, ma\n\t"
+"2:\n\t"        "vsetvli t0, %[n_in], e32, m2, tu, ma\n\t"
         "beqz t0, 3f\n\t"
         "slli t2, t0, 2\n\t"
         "vle32.v v0, (%[x_ptr])\n\t"
@@ -167,7 +167,7 @@ void ggml_rmsnorm_f32_asm_unroll2(int n, float *y, const float *x, float eps) {
 "3:\n\t"        // Add multiple accumulators together (keep m2 LMUL)
         "vsetvli x0, %[n_total], e32, m2, ta, ma\n\t"
 "vfadd.vv v8, v8, v12\n\t"        // Reduce to scalar
-        "vsetvli x0, x0, e32, m1, ta, ma\n\t"
+        "vsetvli t0, zero, e32, m1, ta, ma\n\t"
         "vmv.v.i v24, 0\n\t"
         "vsetvli x0, %[n_total], e32, m2, ta, ma\n\t"
         "vfredosum.vs v24, v8, v24\n\t"
@@ -245,7 +245,7 @@ void ggml_rmsnorm_f32_asm_unroll2_interleaved(int n, float *y, const float *x, f
 
     // ================== Pass 1: Sum of Squares ==================
     asm volatile (
-        "vsetvli x0, x0, e32, m2, ta, ma\n\t"
+        "vsetvli t0, zero, e32, m2, ta, ma\n\t"
 "vmv.v.i v8, 0\n\t"        // Main loop for unroll > 1
         "1:\n\t"
         "vsetvli t0, %[n_in], e32, m2, ta, ma\n\t"
@@ -264,7 +264,7 @@ void ggml_rmsnorm_f32_asm_unroll2_interleaved(int n, float *y, const float *x, f
         "bnez %[n_in], 1b\n\t"
         "j 3f\n\t"
         // --- Tail Loop ---
-"2:\n\t"        "vsetvli t0, %[n_in], e32, m2, ta, ma\n\t"
+"2:\n\t"        "vsetvli t0, %[n_in], e32, m2, tu, ma\n\t"
         "beqz t0, 3f\n\t"
         "slli t2, t0, 2\n\t"
         "vle32.v v0, (%[x_ptr])\n\t"
@@ -274,7 +274,7 @@ void ggml_rmsnorm_f32_asm_unroll2_interleaved(int n, float *y, const float *x, f
         "bnez %[n_in], 2b\n\t"
         // --- Reduction ---
 "3:\n\t"        // Reduce to scalar
-        "vsetvli x0, x0, e32, m1, ta, ma\n\t"
+        "vsetvli t0, zero, e32, m1, ta, ma\n\t"
         "vmv.v.i v24, 0\n\t"
         "vsetvli x0, %[n_total], e32, m2, ta, ma\n\t"
         "vfredosum.vs v24, v8, v24\n\t"
@@ -352,7 +352,7 @@ void ggml_rmsnorm_f32_asm_unroll4(int n, float *y, const float *x, float eps) {
 
     // ================== Pass 1: Sum of Squares ==================
     asm volatile (
-        "vsetvli x0, x0, e32, m2, ta, ma\n\t"
+        "vsetvli t0, zero, e32, m2, ta, ma\n\t"
 "vmv.v.i v8, 0\n\t""vmv.v.i v12, 0\n\t""vmv.v.i v16, 0\n\t""vmv.v.i v20, 0\n\t"        // Main loop for unroll > 1
         "1:\n\t"
         "vsetvli t0, %[n_in], e32, m2, ta, ma\n\t"
@@ -377,7 +377,7 @@ void ggml_rmsnorm_f32_asm_unroll4(int n, float *y, const float *x, float eps) {
         "bnez %[n_in], 1b\n\t"
         "j 3f\n\t"
         // --- Tail Loop ---
-"2:\n\t"        "vsetvli t0, %[n_in], e32, m2, ta, ma\n\t"
+"2:\n\t"        "vsetvli t0, %[n_in], e32, m2, tu, ma\n\t"
         "beqz t0, 3f\n\t"
         "slli t2, t0, 2\n\t"
         "vle32.v v0, (%[x_ptr])\n\t"
@@ -389,7 +389,7 @@ void ggml_rmsnorm_f32_asm_unroll4(int n, float *y, const float *x, float eps) {
 "3:\n\t"        // Add multiple accumulators together (keep m2 LMUL)
         "vsetvli x0, %[n_total], e32, m2, ta, ma\n\t"
 "vfadd.vv v8, v8, v12\n\t""vfadd.vv v8, v8, v16\n\t""vfadd.vv v8, v8, v20\n\t"        // Reduce to scalar
-        "vsetvli x0, x0, e32, m1, ta, ma\n\t"
+        "vsetvli t0, zero, e32, m1, ta, ma\n\t"
         "vmv.v.i v24, 0\n\t"
         "vsetvli x0, %[n_total], e32, m2, ta, ma\n\t"
         "vfredosum.vs v24, v8, v24\n\t"
@@ -477,7 +477,7 @@ void ggml_rmsnorm_f32_asm_unroll4_interleaved(int n, float *y, const float *x, f
 
     // ================== Pass 1: Sum of Squares ==================
     asm volatile (
-        "vsetvli x0, x0, e32, m2, ta, ma\n\t"
+        "vsetvli t0, zero, e32, m2, ta, ma\n\t"
 "vmv.v.i v8, 0\n\t""vmv.v.i v12, 0\n\t""vmv.v.i v16, 0\n\t""vmv.v.i v20, 0\n\t"        // Main loop for unroll > 1
         "1:\n\t"
         "vsetvli t0, %[n_in], e32, m2, ta, ma\n\t"
@@ -502,7 +502,7 @@ void ggml_rmsnorm_f32_asm_unroll4_interleaved(int n, float *y, const float *x, f
         "bnez %[n_in], 1b\n\t"
         "j 3f\n\t"
         // --- Tail Loop ---
-"2:\n\t"        "vsetvli t0, %[n_in], e32, m2, ta, ma\n\t"
+"2:\n\t"        "vsetvli t0, %[n_in], e32, m2, tu, ma\n\t"
         "beqz t0, 3f\n\t"
         "slli t2, t0, 2\n\t"
         "vle32.v v0, (%[x_ptr])\n\t"
@@ -514,7 +514,7 @@ void ggml_rmsnorm_f32_asm_unroll4_interleaved(int n, float *y, const float *x, f
 "3:\n\t"        // Add multiple accumulators together (keep m2 LMUL)
         "vsetvli x0, %[n_total], e32, m2, ta, ma\n\t"
 "vfadd.vv v8, v8, v12\n\t""vfadd.vv v8, v8, v16\n\t""vfadd.vv v8, v8, v20\n\t"        // Reduce to scalar
-        "vsetvli x0, x0, e32, m1, ta, ma\n\t"
+        "vsetvli t0, zero, e32, m1, ta, ma\n\t"
         "vmv.v.i v24, 0\n\t"
         "vsetvli x0, %[n_total], e32, m2, ta, ma\n\t"
         "vfredosum.vs v24, v8, v24\n\t"

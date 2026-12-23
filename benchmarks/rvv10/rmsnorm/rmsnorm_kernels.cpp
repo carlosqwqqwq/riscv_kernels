@@ -49,7 +49,7 @@ void ggml_rmsnorm_f32_rvv_intrinsics(int n, float *y, const float *x, float eps)
     for (int i = 0; i < n; i += vl) {
         vl = __riscv_vsetvl_e32m8(n - i);
         vfloat32m8_t v_x = __riscv_vle32_v_f32m8(x + i, vl);
-        v_acc_sq = __riscv_vfmacc_vv_f32m8(v_acc_sq, v_x, v_x, vl);
+        v_acc_sq = __riscv_vfmacc_vv_f32m8_tu(v_acc_sq, v_x, v_x, vl);
     }
 
     vl = __riscv_vsetvl_e32m8(n);
